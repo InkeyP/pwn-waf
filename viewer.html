@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PWN-WAF Log Viewer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg: #0a0a0a;
+  --bg-card: #18181b;
+  --bg-code: #09090b;
+  --bg-hover: #1e1e22;
+  --border: #27272a;
+  --border-light: #3f3f46;
+  --text: #fafafa;
+  --text-muted: #a1a1aa;
+  --text-dim: #71717a;
+  --primary: #006FEE;
+  --primary-light: #338ef7;
+  --success: #17c964;
+  --warning: #f5a524;
+  --danger: #f31260;
+  --danger-bg: rgba(243,18,96,0.1);
+  --purple: #9353d3;
+  --cyan: #06b6d4;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --sidebar-w: 280px;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+  overflow: hidden;
+  height: 100vh;
+  zoom: 1.25;
+}
+
+/* ===== Navbar ===== */
+.navbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  height: 56px;
+  background: rgba(24,24,27,0.8);
+  backdrop-filter: blur(16px) saturate(180%);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; padding: 0 20px; gap: 16px;
+}
+.navbar-brand {
+  font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px;
+  white-space: nowrap;
+}
+.navbar-brand span { color: var(--primary); }
+
+.search-box {
+  flex: 1; max-width: 400px;
+  background: var(--bg-code); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 6px 12px; color: var(--text); font-size: 13px;
+  font-family: 'Inter', sans-serif; outline: none; transition: border-color 0.2s;
+}
+.search-box:focus { border-color: var(--primary); }
+.search-box::placeholder { color: var(--text-dim); }
+
+.navbar-actions { display: flex; gap: 8px; margin-left: auto; }
+
+.btn {
+  padding: 6px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--text); font-size: 13px; cursor: pointer;
+  font-family: 'Inter', sans-serif; font-weight: 500; transition: all 0.2s;
+  display: flex; align-items: center; gap: 6px;
+}
+.btn:hover { background: var(--bg-hover); border-color: var(--border-light); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-light); }
+.btn-sm { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+.btn-ghost { border: none; background: transparent; }
+.btn-ghost:hover { background: var(--bg-hover); }
+
+/* ===== Layout ===== */
+.layout {
+  display: flex; height: calc(100vh - 56px); margin-top: 56px;
+}
+
+/* ===== Sidebar ===== */
+.sidebar {
+  width: var(--sidebar-w); min-width: var(--sidebar-w);
+  background: var(--bg-card);
+  border-right: 1px solid var(--border);
+  overflow-y: auto; padding: 16px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+
+.sidebar-section h3 {
+  font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--text-dim); margin-bottom: 8px;
+}
+
+.stat-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+}
+.stat-item {
+  background: var(--bg-code); border-radius: var(--radius-sm); padding: 8px 10px;
+  border: 1px solid var(--border);
+}
+.stat-item .num { font-size: 18px; font-weight: 700; color: var(--primary-light); }
+.stat-item .label { font-size: 10px; color: var(--text-dim); text-transform: uppercase; }
+
+.chip-group { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.chip {
+  padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 500;
+  cursor: pointer; border: 1px solid var(--border); background: var(--bg-code);
+  color: var(--text-muted); transition: all 0.15s; user-select: none;
+}
+.chip.active { border-color: var(--primary); color: var(--primary-light); background: rgba(0,111,238,0.1); }
+.chip.cat-orw.active { border-color: var(--primary); color: var(--primary-light); background: rgba(0,111,238,0.1); }
+.chip.cat-net.active { border-color: var(--purple); color: #b07ce8; background: rgba(147,83,211,0.1); }
+.chip.cat-proc.active { border-color: var(--danger); color: #f54180; background: rgba(243,18,96,0.1); }
+.chip.cat-mem.active { border-color: var(--warning); color: #f7b955; background: rgba(245,165,36,0.1); }
+.chip.cat-file.active { border-color: var(--success); color: #45d483; background: rgba(23,201,100,0.1); }
+.chip.cat-other.active { border-color: var(--cyan); color: #22d3ee; background: rgba(6,182,212,0.1); }
+.chip:hover { border-color: var(--border-light); }
+
+.pid-list { display: flex; flex-direction: column; gap: 2px; }
+.pid-item {
+  padding: 4px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  font-family: 'JetBrains Mono', monospace; transition: background 0.15s;
+}
+.pid-item:hover { background: var(--bg-hover); }
+.pid-item.active { background: rgba(0,111,238,0.15); color: var(--primary-light); }
+
+.preset-btns { display: flex; flex-direction: column; gap: 4px; }
+.preset-btn {
+  padding: 6px 10px; border-radius: 6px; font-size: 12px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-code); color: var(--text-muted);
+  text-align: left; font-family: 'Inter', sans-serif; transition: all 0.15s;
+}
+.preset-btn:hover { border-color: var(--border-light); color: var(--text); }
+.preset-btn.active { border-color: var(--primary); color: var(--primary-light); }
+
+/* ===== Main content ===== */
+.main {
+  flex: 1; overflow-y: auto; padding: 16px 20px;
+  scroll-behavior: smooth;
+}
+
+/* ===== Drop zone ===== */
+.drop-zone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 60px 40px;
+  text-align: center;
+  transition: all 0.2s;
+  cursor: pointer;
+}
+.drop-zone:hover, .drop-zone.drag-over {
+  border-color: var(--primary); background: rgba(0,111,238,0.05);
+}
+.drop-zone h2 { font-size: 18px; margin-bottom: 8px; }
+.drop-zone p { color: var(--text-dim); font-size: 13px; }
+
+/* ===== Session card ===== */
+.session-banner {
+  background: linear-gradient(135deg, rgba(0,111,238,0.1), rgba(147,83,211,0.05));
+  border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 18px; margin-bottom: 12px;
+  font-family: 'JetBrains Mono', monospace; font-size: 12px;
+}
+.session-banner .title { font-weight: 600; color: var(--primary-light); margin-bottom: 4px; }
+.session-banner .meta { color: var(--text-dim); }
+
+/* ===== Syscall entry card ===== */
+.entry-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 8px;
+  transition: border-color 0.15s;
+  overflow: hidden;
+}
+.entry-card:hover { border-color: var(--border-light); }
+.entry-card.has-alert { border-left: 3px solid var(--danger); }
+
+.entry-header {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 14px;
+  cursor: pointer; user-select: none;
+}
+.entry-num {
+  font-size: 11px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace;
+  min-width: 32px;
+}
+.entry-badge {
+  padding: 2px 8px; border-radius: 6px; font-size: 10px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.03em;
+}
+.badge-orw { background: rgba(0,111,238,0.15); color: var(--primary-light); }
+.badge-net { background: rgba(147,83,211,0.15); color: #b07ce8; }
+.badge-proc { background: rgba(243,18,96,0.15); color: #f54180; }
+.badge-mem { background: rgba(245,165,36,0.15); color: #f7b955; }
+.badge-file { background: rgba(23,201,100,0.15); color: #45d483; }
+.badge-other { background: rgba(6,182,212,0.15); color: #22d3ee; }
+
+.entry-syscall {
+  font-family: 'JetBrains Mono', monospace; font-size: 12px;
+  flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.entry-time {
+  font-size: 11px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace;
+  white-space: nowrap;
+}
+
+.entry-body { padding: 0 14px 12px; display: none; }
+.entry-card.expanded .entry-body { display: block; }
+
+/* ===== Data dump ===== */
+.data-dump {
+  background: var(--bg-code); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); margin-top: 8px; overflow: hidden;
+}
+.data-dump-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 6px 12px; border-bottom: 1px solid var(--border);
+}
+.data-dump-label {
+  font-size: 11px; font-weight: 600; text-transform: uppercase;
+}
+.data-dump-label.dir-in { color: var(--success); }
+.data-dump-label.dir-out { color: var(--warning); }
+.data-dump-meta { font-size: 11px; color: var(--text-dim); font-family: 'JetBrains Mono', monospace; }
+
+.copy-btns { display: flex; gap: 4px; }
+
+.data-dump-content {
+  padding: 8px 12px;
+  font-family: 'JetBrains Mono', monospace; font-size: 11px;
+  line-height: 1.5; white-space: pre; overflow-x: auto;
+  color: var(--text-muted); max-height: 300px; overflow-y: auto;
+}
+
+.hex-line { color: var(--text-muted); }
+.hex-offset { color: var(--text-dim); }
+.hex-bytes { color: var(--text); }
+.hex-ascii { color: var(--primary-light); }
+.raw-label { color: var(--text-dim); display: block; margin-top: 4px; border-top: 1px solid var(--border); padding-top: 6px; }
+.raw-content { color: var(--text); word-break: break-all; white-space: pre-wrap; }
+.raw-escape { color: var(--warning); }
+
+/* ===== Alert ===== */
+.alert-line {
+  background: var(--danger-bg); border: 1px solid rgba(243,18,96,0.2);
+  border-radius: 6px; padding: 6px 12px; margin-top: 8px;
+  font-size: 12px; font-family: 'JetBrains Mono', monospace;
+  display: flex; align-items: center; gap: 8px;
+}
+.alert-icon { color: var(--danger); font-size: 14px; }
+.alert-rule { color: var(--danger); font-weight: 600; }
+.alert-detail { color: var(--text); }
+
+/* ===== Search highlight ===== */
+.highlight { background: rgba(245,165,36,0.3); border-radius: 2px; padding: 0 1px; }
+
+/* ===== Toast ===== */
+.toast {
+  position: fixed; bottom: 20px; right: 20px; z-index: 200;
+  background: var(--bg-card); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 8px 16px;
+  font-size: 13px; color: var(--success);
+  opacity: 0; transform: translateY(10px);
+  transition: all 0.3s ease;
+  pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+
+/* ===== Scrollbar ===== */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-light); }
+
+/* ===== Responsive ===== */
+@media (max-width: 768px) {
+  .sidebar { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <div class="navbar-brand"><span>&#9678;</span> PWN-WAF Log Viewer</div>
+  <input class="search-box" type="text" placeholder="Search syscalls, paths, data..." id="searchBox">
+  <div class="navbar-actions">
+    <label class="btn btn-primary" for="fileInput">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+      Open Log
+    </label>
+    <input type="file" id="fileInput" accept=".log,.txt" multiple hidden>
+    <button class="btn" id="exportBtn" title="Export filtered">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Export
+    </button>
+  </div>
+</nav>
+
+<!-- Layout -->
+<div class="layout">
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-section" id="statsSection" style="display:none">
+      <h3>Statistics</h3>
+      <div class="stat-grid" id="statsGrid"></div>
+    </div>
+
+    <div class="sidebar-section" id="presetSection" style="display:none">
+      <h3>Quick Filters</h3>
+      <div class="preset-btns" id="presetBtns">
+        <button class="preset-btn active" data-preset="all">Show All</button>
+        <button class="preset-btn" data-preset="orw">ORW Only</button>
+        <button class="preset-btn" data-preset="net">Network Only</button>
+        <button class="preset-btn" data-preset="data">Has Data Dump</button>
+        <button class="preset-btn" data-preset="alert">Has Alert</button>
+      </div>
+    </div>
+
+    <div class="sidebar-section" id="categorySection" style="display:none">
+      <h3>Categories</h3>
+      <div class="chip-group" id="categoryChips"></div>
+    </div>
+
+    <div class="sidebar-section" id="syscallSection" style="display:none">
+      <h3>Syscalls</h3>
+      <div class="chip-group" id="syscallChips"></div>
+    </div>
+
+    <div class="sidebar-section" id="pidSection" style="display:none">
+      <h3>Processes</h3>
+      <div class="pid-list" id="pidList"></div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main" id="mainContent">
+    <div class="drop-zone" id="dropZone">
+      <h2>Drop .log file here</h2>
+      <p>or click "Open Log" to select</p>
+    </div>
+  </main>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ===== Syscall categories =====
+const CATEGORIES = {
+  orw: { label: 'ORW', names: ['read','write','open','openat','openat2','creat','pread64','pwrite64','readv','writev','preadv','pwritev','sendfile','splice','tee','copy_file_range'] },
+  net: { label: 'Network', names: ['socket','connect','bind','listen','accept','accept4','sendto','recvfrom','sendmsg','recvmsg','shutdown','getsockname','getpeername'] },
+  proc: { label: 'Process', names: ['execve','execveat','fork','vfork','clone','clone3','exit','exit_group'] },
+  mem: { label: 'Memory', names: ['mmap','mprotect','munmap','brk','mremap','madvise'] },
+  file: { label: 'File Ops', names: ['close','dup','dup2','dup3','lseek','unlink','unlinkat','rename','renameat','renameat2','chmod','fchmod','fchmodat','chown','fchown','mkdir','rmdir','symlink','link','readlink'] },
+};
+
+function getCategory(name) {
+  for (const [cat, def] of Object.entries(CATEGORIES)) {
+    if (def.names.includes(name)) return cat;
+  }
+  return 'other';
+}
+
+const CAT_BADGE_CLASS = { orw:'badge-orw', net:'badge-net', proc:'badge-proc', mem:'badge-mem', file:'badge-file', other:'badge-other' };
+const CAT_CHIP_CLASS = { orw:'cat-orw', net:'cat-net', proc:'cat-proc', mem:'cat-mem', file:'cat-file', other:'cat-other' };
+const CAT_LABELS = { orw:'ORW', net:'NET', proc:'PROC', mem:'MEM', file:'FILE', other:'OTHER' };
+
+// ===== Parser =====
+function parseLog(text) {
+  const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const sessions = [];
+  let session = null;
+  let entry = null;
+  let inHex = false, inRaw = false;
+  let currentDump = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+
+    // Session start
+    if (line.startsWith('===') && i + 1 < lines.length) {
+      const next = lines[i + 1];
+      const startMatch = next.match(/^\[([^\]]+)\]\s+\[PID:(\d+)\]\s+(.*SESSION START.*)$/);
+      if (startMatch) {
+        session = {
+          startTime: startMatch[1],
+          pid: parseInt(startMatch[2]),
+          info: startMatch[3],
+          endTime: '', status: 0, duration: '', entries: []
+        };
+        sessions.push(session);
+        i += 2; // skip next === line
+        inHex = false; inRaw = false; currentDump = null;
+        continue;
+      }
+      const endMatch = next.match(/^\[([^\]]+)\]\s+\[PID:(\d+)\]\s+SESSION END\s*\|\s*status=(-?\d+)\s*\|\s*duration=([^\s]+)/);
+      if (endMatch && session) {
+        session.endTime = endMatch[1];
+        session.status = parseInt(endMatch[3]);
+        session.duration = endMatch[4];
+        entry = null; inHex = false; inRaw = false; currentDump = null;
+        i += 2;
+        continue;
+      }
+    }
+
+    // Separator
+    const sepMatch = line.match(/^---\s+(SYSCALL|PACKET)\s+#(\d+)\s+-+/);
+    if (sepMatch && session) {
+      inHex = false; inRaw = false; currentDump = null;
+      entry = {
+        number: parseInt(sepMatch[2]),
+        type: sepMatch[1],
+        timestamp: '',
+        pid: session.pid,
+        syscallName: '',
+        syscallArgs: '',
+        rawLine: '',
+        dataDumps: [],
+        alerts: [],
+        category: 'other',
+      };
+      session.entries.push(entry);
+      continue;
+    }
+
+    if (!entry) continue;
+
+    // Alert
+    const alertMatch = line.match(/^\s+\*\*\*\s+ALERT:\s+(\S+)\s+"([^"]*)"\s+\*\*\*/);
+    if (alertMatch) {
+      entry.alerts.push({ rule: alertMatch[1], detail: alertMatch[2] });
+      inHex = false; inRaw = false;
+      continue;
+    }
+
+    // Data dump header
+    const dumpMatch = line.match(/^\[([^\]]+)\]\s+\[PID:(\d+)\]\s+(DATA\s+(?:IN|OUT)[^|]*)\|\s*(?:fd=(-?\d+)\s*(?:<([^>]*)>)?\s*\|)?\s*len=(\d+)/);
+    if (dumpMatch) {
+      currentDump = {
+        direction: dumpMatch[3].trim(),
+        fd: dumpMatch[4] ? parseInt(dumpMatch[4]) : -1,
+        fdDesc: dumpMatch[5] || '',
+        len: parseInt(dumpMatch[6]),
+        hexLines: [],
+        rawContent: '',
+      };
+      entry.dataDumps.push(currentDump);
+      inHex = false; inRaw = false;
+      continue;
+    }
+
+    // Hex: label
+    if (line.match(/^\s+Hex:\s*$/)) { inHex = true; inRaw = false; continue; }
+    // Raw: label
+    if (line.match(/^\s+Raw:\s*$/)) { inHex = false; inRaw = true; continue; }
+
+    // Hex line
+    if (inHex && currentDump && line.match(/^\s+[0-9a-f]{8}:/)) {
+      currentDump.hexLines.push(line);
+      continue;
+    }
+
+    // Raw content
+    if (inRaw && currentDump && line.match(/^\s{4}/)) {
+      currentDump.rawContent += (currentDump.rawContent ? '\n' : '') + line.substring(4);
+      continue;
+    }
+
+    // Empty line ends raw
+    if (line.trim() === '') {
+      if (inRaw || inHex) { inHex = false; inRaw = false; }
+      continue;
+    }
+
+    // Syscall line
+    const syscallMatch = line.match(/^\[([^\]]+)\]\s+\[PID:(\d+)\]\s+(\w+)\((.*)$/);
+    if (syscallMatch && !entry.syscallName) {
+      entry.timestamp = syscallMatch[1];
+      entry.pid = parseInt(syscallMatch[2]);
+      entry.syscallName = syscallMatch[3];
+      entry.syscallArgs = syscallMatch[3] + '(' + syscallMatch[4];
+      entry.rawLine = line;
+      entry.category = getCategory(entry.syscallName);
+      continue;
+    }
+
+    // Generic log line (for syscalls without parentheses - fallback)
+    const genericMatch = line.match(/^\[([^\]]+)\]\s+\[PID:(\d+)\]\s+(.+)/);
+    if (genericMatch && !entry.syscallName) {
+      entry.timestamp = genericMatch[1];
+      entry.pid = parseInt(genericMatch[2]);
+      const content = genericMatch[3];
+      const nameMatch = content.match(/^(\w+)/);
+      entry.syscallName = nameMatch ? nameMatch[1] : content;
+      entry.syscallArgs = content;
+      entry.rawLine = line;
+      entry.category = getCategory(entry.syscallName);
+    }
+  }
+
+  return { sessions };
+}
+
+// ===== Extract hex bytes from hex lines =====
+function extractHexBytes(hexLines) {
+  let bytes = [];
+  for (const line of hexLines) {
+    const m = line.match(/[0-9a-f]{8}:\s+((?:[0-9a-f]{2}\s+)+)/i);
+    if (m) {
+      const hexStr = m[1].trim().replace(/\s+/g, ' ');
+      for (const b of hexStr.split(' ')) {
+        if (b.length === 2) bytes.push(parseInt(b, 16));
+      }
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+function bytesToHexStr(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function bytesToPython(bytes) {
+  let s = "b'";
+  for (const b of bytes) {
+    if (b >= 0x20 && b < 0x7f && b !== 0x27 && b !== 0x5c)
+      s += String.fromCharCode(b);
+    else
+      s += '\\x' + b.toString(16).padStart(2, '0');
+  }
+  return s + "'";
+}
+
+// ===== Render =====
+let parsedData = null;
+let activeFilters = { categories: new Set(['orw','net','proc','mem','file','other']), pids: new Set(), syscallNames: new Set(), preset: 'all', search: '' };
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1500);
+}
+
+function copyText(text) {
+  navigator.clipboard.writeText(text).then(() => showToast('Copied!'));
+}
+
+function renderHexLines(hexLines) {
+  return hexLines.map(line => {
+    const m = line.match(/^(\s+)([0-9a-f]{8}:)(.*?)(\|.*\|)\s*$/);
+    if (m) {
+      return `<span class="hex-offset">${escHtml(m[2])}</span>${escHtml(m[3])}<span class="hex-ascii">${escHtml(m[4])}</span>`;
+    }
+    return escHtml(line);
+  }).join('\n');
+}
+
+function renderRaw(raw) {
+  return raw.replace(/(\\x[0-9a-f]{2}|\\n|\\r|\\t|\\\\)/gi, '<span class="raw-escape">$1</span>');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderEntry(entry) {
+  const cat = entry.category;
+  const hasAlert = entry.alerts.length > 0;
+  const hasDump = entry.dataDumps.length > 0;
+
+  let html = `<div class="entry-card ${hasAlert ? 'has-alert' : ''}" data-cat="${cat}" data-pid="${entry.pid}" data-has-dump="${hasDump}" data-has-alert="${hasAlert}">`;
+  html += `<div class="entry-header" onclick="this.parentElement.classList.toggle('expanded')">`;
+  html += `<span class="entry-num">#${entry.number}</span>`;
+  html += `<span class="entry-badge ${CAT_BADGE_CLASS[cat]}">${CAT_LABELS[cat]}</span>`;
+  html += `<span class="entry-syscall">${escHtml(entry.syscallArgs || entry.syscallName)}</span>`;
+  html += `<span class="entry-time">${escHtml(entry.timestamp)}</span>`;
+  html += `</div>`;
+
+  html += `<div class="entry-body">`;
+
+  // Data dumps
+  for (const dump of entry.dataDumps) {
+    const isIn = dump.direction.includes('IN');
+    const bytes = extractHexBytes(dump.hexLines);
+    const hexStr = bytesToHexStr(bytes);
+    const pyStr = bytesToPython(bytes);
+    const dumpId = 'dump-' + Math.random().toString(36).substr(2, 8);
+
+    html += `<div class="data-dump">`;
+    html += `<div class="data-dump-header">`;
+    html += `<span class="data-dump-label ${isIn ? 'dir-in' : 'dir-out'}">${escHtml(dump.direction)}</span>`;
+    html += `<span class="data-dump-meta">${dump.fdDesc ? 'fd=' + dump.fd + ' &lt;' + escHtml(dump.fdDesc) + '&gt; | ' : ''}${dump.len} bytes</span>`;
+    html += `<div class="copy-btns">`;
+    html += `<button class="btn btn-sm" onclick="event.stopPropagation();copyText('${escHtml(hexStr)}')">Hex</button>`;
+    html += `<button class="btn btn-sm" onclick="event.stopPropagation();copyText(${JSON.stringify(pyStr)})">Python</button>`;
+    html += `<button class="btn btn-sm" onclick="event.stopPropagation();copyText(${JSON.stringify(dump.rawContent)})">Raw</button>`;
+    html += `</div></div>`;
+
+    html += `<div class="data-dump-content">`;
+    if (dump.hexLines.length) {
+      html += renderHexLines(dump.hexLines);
+    }
+    if (dump.rawContent) {
+      html += `\n<span class="raw-label">Raw:</span>\n<span class="raw-content">${renderRaw(escHtml(dump.rawContent))}</span>`;
+    }
+    html += `</div></div>`;
+  }
+
+  // Alerts
+  for (const alert of entry.alerts) {
+    html += `<div class="alert-line">`;
+    html += `<span class="alert-icon">&#9888;</span>`;
+    html += `<span class="alert-rule">${escHtml(alert.rule)}</span>`;
+    html += `<span class="alert-detail">"${escHtml(alert.detail)}"</span>`;
+    html += `</div>`;
+  }
+
+  html += `</div></div>`;
+  return html;
+}
+
+function render() {
+  if (!parsedData) return;
+  const main = document.getElementById('mainContent');
+
+  // Gather all entries with filter
+  let html = '';
+  for (const session of parsedData.sessions) {
+    html += `<div class="session-banner">`;
+    html += `<div class="title">${escHtml(session.info)}</div>`;
+    html += `<div class="meta">PID: ${session.pid} | Start: ${escHtml(session.startTime)}`;
+    if (session.duration) html += ` | Duration: ${escHtml(session.duration)}`;
+    if (session.endTime) html += ` | Status: ${session.status}`;
+    html += `</div></div>`;
+
+    for (const entry of session.entries) {
+      // Category filter
+      if (!activeFilters.categories.has(entry.category)) continue;
+      // PID filter
+      if (activeFilters.pids.size > 0 && !activeFilters.pids.has(entry.pid)) continue;
+      // Syscall name filter
+      if (activeFilters.syscallNames.size > 0 && !activeFilters.syscallNames.has(entry.syscallName)) continue;
+      // Preset filter
+      if (activeFilters.preset === 'data' && entry.dataDumps.length === 0) continue;
+      if (activeFilters.preset === 'alert' && entry.alerts.length === 0) continue;
+      if (activeFilters.preset === 'orw' && entry.category !== 'orw') continue;
+      if (activeFilters.preset === 'net' && entry.category !== 'net') continue;
+      // Search filter
+      if (activeFilters.search) {
+        const q = activeFilters.search.toLowerCase();
+        const haystack = (entry.syscallArgs + ' ' + entry.rawLine + ' ' +
+          entry.dataDumps.map(d => d.rawContent).join(' ') +
+          entry.alerts.map(a => a.rule + ' ' + a.detail).join(' ')).toLowerCase();
+        if (!haystack.includes(q)) continue;
+      }
+
+      html += renderEntry(entry);
+    }
+  }
+
+  main.innerHTML = html || '<div style="text-align:center;color:var(--text-dim);padding:40px">No matching entries</div>';
+}
+
+function updateStats() {
+  if (!parsedData) return;
+  const allEntries = parsedData.sessions.flatMap(s => s.entries);
+  const stats = {};
+  let totalDataLen = 0, alertCount = 0;
+
+  for (const e of allEntries) {
+    const cat = e.category;
+    stats[cat] = (stats[cat] || 0) + 1;
+    for (const d of e.dataDumps) totalDataLen += d.len;
+    alertCount += e.alerts.length;
+  }
+
+  const grid = document.getElementById('statsGrid');
+  grid.innerHTML = `
+    <div class="stat-item"><div class="num">${allEntries.length}</div><div class="label">Syscalls</div></div>
+    <div class="stat-item"><div class="num" style="color:var(--danger)">${alertCount}</div><div class="label">Alerts</div></div>
+    <div class="stat-item"><div class="num" style="color:var(--success)">${formatBytes(totalDataLen)}</div><div class="label">Data</div></div>
+    <div class="stat-item"><div class="num" style="color:var(--purple)">${parsedData.sessions.length}</div><div class="label">Sessions</div></div>
+  `;
+  document.getElementById('statsSection').style.display = '';
+}
+
+function formatBytes(b) {
+  if (b < 1024) return b + 'B';
+  if (b < 1024*1024) return (b/1024).toFixed(1) + 'K';
+  return (b/1024/1024).toFixed(1) + 'M';
+}
+
+function updateSidebar() {
+  if (!parsedData) return;
+  const allEntries = parsedData.sessions.flatMap(s => s.entries);
+
+  // Categories
+  const catCounts = {};
+  const pids = new Set();
+  for (const e of allEntries) {
+    catCounts[e.category] = (catCounts[e.category] || 0) + 1;
+    pids.add(e.pid);
+  }
+
+  const chipGroup = document.getElementById('categoryChips');
+  chipGroup.innerHTML = '';
+  for (const [cat, label] of Object.entries(CAT_LABELS)) {
+    if (!catCounts[cat]) continue;
+    const chip = document.createElement('div');
+    chip.className = `chip ${CAT_CHIP_CLASS[cat]} ${activeFilters.categories.has(cat) ? 'active' : ''}`;
+    chip.textContent = `${label} (${catCounts[cat]})`;
+    chip.onclick = () => {
+      if (activeFilters.categories.has(cat)) activeFilters.categories.delete(cat);
+      else activeFilters.categories.add(cat);
+      chip.classList.toggle('active');
+      render();
+    };
+    chipGroup.appendChild(chip);
+  }
+  document.getElementById('categorySection').style.display = '';
+
+  // Syscall names
+  const syscallCounts = {};
+  for (const e of allEntries) {
+    if (e.syscallName) syscallCounts[e.syscallName] = (syscallCounts[e.syscallName] || 0) + 1;
+  }
+  const syscallChips = document.getElementById('syscallChips');
+  syscallChips.innerHTML = '';
+  const sorted = Object.entries(syscallCounts).sort((a, b) => b[1] - a[1]);
+  for (const [name, count] of sorted) {
+    const cat = getCategory(name);
+    const chip = document.createElement('div');
+    const isActive = activeFilters.syscallNames.has(name);
+    chip.className = `chip ${CAT_CHIP_CLASS[cat]} ${isActive ? 'active' : ''}`;
+    chip.textContent = `${name} (${count})`;
+    chip.onclick = () => {
+      if (activeFilters.syscallNames.has(name)) activeFilters.syscallNames.delete(name);
+      else activeFilters.syscallNames.add(name);
+      chip.classList.toggle('active');
+      render();
+    };
+    syscallChips.appendChild(chip);
+  }
+  document.getElementById('syscallSection').style.display = '';
+
+  // PIDs
+  const pidList = document.getElementById('pidList');
+  pidList.innerHTML = '';
+  if (pids.size > 1) {
+    for (const pid of pids) {
+      const item = document.createElement('div');
+      item.className = `pid-item ${activeFilters.pids.has(pid) ? 'active' : ''}`;
+      item.textContent = `PID ${pid}`;
+      item.onclick = () => {
+        if (activeFilters.pids.has(pid)) activeFilters.pids.delete(pid);
+        else activeFilters.pids.add(pid);
+        item.classList.toggle('active');
+        render();
+      };
+      pidList.appendChild(item);
+    }
+    document.getElementById('pidSection').style.display = '';
+  }
+
+  document.getElementById('presetSection').style.display = '';
+  updateStats();
+}
+
+// ===== Presets =====
+document.getElementById('presetBtns').addEventListener('click', e => {
+  const btn = e.target.closest('.preset-btn');
+  if (!btn) return;
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  activeFilters.preset = btn.dataset.preset;
+  render();
+});
+
+// ===== Search =====
+let searchTimeout;
+document.getElementById('searchBox').addEventListener('input', e => {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(() => {
+    activeFilters.search = e.target.value.trim();
+    render();
+  }, 200);
+});
+
+// ===== File loading =====
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    parsedData = parseLog(e.target.result);
+    activeFilters = { categories: new Set(['orw','net','proc','mem','file','other']), pids: new Set(), syscallNames: new Set(), preset: 'all', search: '' };
+    document.getElementById('searchBox').value = '';
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    document.querySelector('.preset-btn[data-preset="all"]').classList.add('active');
+    updateSidebar();
+    render();
+    showToast(`Loaded ${file.name}`);
+  };
+  reader.readAsText(file);
+}
+
+document.getElementById('fileInput').addEventListener('change', e => {
+  for (const file of e.target.files) loadFile(file);
+});
+
+// Drag and drop
+const dropZone = document.getElementById('dropZone');
+const mainContent = document.getElementById('mainContent');
+
+['dragenter','dragover'].forEach(evt => {
+  mainContent.addEventListener(evt, e => { e.preventDefault(); dropZone && dropZone.classList && dropZone.classList.add('drag-over'); });
+});
+['dragleave','drop'].forEach(evt => {
+  mainContent.addEventListener(evt, e => { e.preventDefault(); dropZone && dropZone.classList && dropZone.classList.remove('drag-over'); });
+});
+mainContent.addEventListener('drop', e => {
+  e.preventDefault();
+  for (const file of e.dataTransfer.files) loadFile(file);
+});
+if (dropZone) dropZone.addEventListener('click', () => document.getElementById('fileInput').click());
+
+// ===== Export =====
+document.getElementById('exportBtn').addEventListener('click', () => {
+  if (!parsedData) return;
+  const visible = document.querySelectorAll('.entry-card');
+  let text = '';
+  visible.forEach(card => {
+    const header = card.querySelector('.entry-syscall');
+    const time = card.querySelector('.entry-time');
+    if (header) text += `[${time?.textContent || ''}] ${header.textContent}\n`;
+    card.querySelectorAll('.data-dump-content').forEach(d => { text += d.textContent + '\n'; });
+    card.querySelectorAll('.alert-line').forEach(a => { text += '  *** ' + a.textContent.trim() + ' ***\n'; });
+    text += '\n';
+  });
+  const blob = new Blob([text], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'filtered_log.txt';
+  a.click();
+});
+</script>
+</body>
+</html>

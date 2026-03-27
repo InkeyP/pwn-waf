@@ -1,0 +1,29 @@
+# Build artifacts
+pwn_waf
+demo
+*.o
+
+# CMake (legacy)
+cmake-build-debug/
+build/
+CMakeCache.txt
+CMakeLists.txt
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Test/temp
+screenshot_*.png
+test_*.py
+test_*.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Installer
+*.sh.1
+cmake-*.sh
