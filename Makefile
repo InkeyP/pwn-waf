@@ -1,9 +1,13 @@
 # ==================== USER CONFIG ====================
-# Working mode: ptrace or proxy
-MODE       ?= ptrace
+# Working mode: ptrace, proxy, or embed
+#   ptrace — trace external binary via ptrace
+#   proxy  — TCP proxy with traffic capture
+#   embed  — embed binary INTO pwn_waf, execute from memory (memfd)
+#            for chroot environments where you can only write one file
+MODE       ?= embed
 
-# Ptrace mode settings
-ELF_PATH   ?= /home/ctf/pwn
+# Ptrace/embed mode settings
+ELF_PATH   ?= ./pwn
 ARCH       ?= 64
 AUTO_RESTART ?= 0
 
@@ -14,7 +18,7 @@ FORWARD_HOST  ?= 127.0.0.1
 SAVE_PCAP     ?= 1
 
 # Common
-LOG_PATH           ?= /tmp/waf
+LOG_PATH           ?= /home/awduser/waf
 TIMEOUT            ?= 60
 ENABLE_WAF         ?= 0
 BLOCK_EXECVE       ?= 0
@@ -54,11 +58,24 @@ endif
 
 all: $(TARGET)
 
+# Embed mode: generate embedded_elf.h from target binary first
+ifeq ($(MODE),embed)
+$(TARGET): embedded_elf.h $(SOURCES)
+	$(CC) $(CFLAGS) $(DEFINES) $(LDFLAGS) -o $@ $(SOURCES)
+
+embedded_elf.h: $(ELF_PATH)
+	@printf '[*] Embedding %s (%s bytes)...\n' "$(ELF_PATH)" "$$(wc -c < '$(ELF_PATH)' | tr -d ' ')"
+	@printf '#ifndef EMBEDDED_ELF_H\n#define EMBEDDED_ELF_H\nstatic const unsigned char embedded_elf[] = {\n' > $@
+	@hexdump -ve '1/1 "0x%02x,"' '$(ELF_PATH)' >> $@
+	@printf '\n};\nstatic const unsigned int embedded_elf_len = %u;\n#endif\n' "$$(wc -c < '$(ELF_PATH)' | tr -d ' ')" >> $@
+	@printf '[+] embedded_elf.h generated (%s bytes)\n' "$$(wc -c < $@ | tr -d ' ')"
+else
 $(TARGET): $(SOURCES)
 	$(CC) $(CFLAGS) $(DEFINES) $(LDFLAGS) -o $@ $^
+endif
 
 demo: demo.c
 	$(CC) -Wall -O2 -o demo demo.c
 
 clean:
-	rm -f $(TARGET) demo
+	rm -f $(TARGET) demo embedded_elf.h

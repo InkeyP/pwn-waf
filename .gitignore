@@ -1,7 +1,9 @@
 # Build artifacts
 pwn_waf
+pwn
 demo
 *.o
+embedded_elf.h
 
 # CMake (legacy)
 cmake-build-debug/

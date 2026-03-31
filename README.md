@@ -7,6 +7,7 @@
 ## 特性
 
 - **Ptrace 模式**：通过 ptrace 包裹目标程序，追踪 40+ 种系统调用并语义化解析参数
+- **Embed 模式**：将题目二进制嵌入 WAF，通过 `memfd_create` 从内存执行。适用于 chroot 环境、只能写入单个文件的靶机
 - **Proxy 模式**：TCP 代理，双向抓取流量，输出 pcap 文件
 - **WAF 引擎**：关键字黑名单、execve 拦截、反弹 shell 检测
 - **日志格式**：每次数据传输同时输出 hex dump 和 raw 表示
@@ -26,6 +27,10 @@ make ELF_PATH=/home/ctf/pwn
 # 编译 proxy 模式
 make MODE=proxy LISTEN_PORT=9999 FORWARD_PORT=10001
 
+# Embed 模式：将二进制嵌入 WAF（适用于 chroot / 只能写一个文件的靶机）
+make MODE=embed ELF_PATH=./original_pwn
+cp pwn_waf /home/ctf/pwn    # 直接替换原始二进制
+
 # 启用 WAF 拦截
 make ENABLE_WAF=1 BLOCK_EXECVE=1 BLOCK_REVERSE_SHELL=1
 
@@ -40,7 +45,7 @@ make ENABLE_WAF=1 BLOCK_EXECVE=1 BLOCK_REVERSE_SHELL=1
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `MODE` | `ptrace` | 工作模式：`ptrace` 或 `proxy` |
+| `MODE` | `ptrace` | 工作模式：`ptrace`、`embed` 或 `proxy` |
 | `ELF_PATH` | `/home/ctf/pwn` | 目标程序路径（ptrace 模式） |
 | `ARCH` | `64` | 架构：`32` 或 `64` |
 | `AUTO_RESTART` | `0` | 目标退出后自动重启 |
@@ -124,6 +129,8 @@ demo.c            — 测试程序
 
 ## AWD 部署示例
 
+### 方式一：Ptrace 模式（靶机可写多个文件）
+
 ```bash
 # 1. 编译（在本地或靶机上）
 make ELF_PATH=/home/ctf/pwn ENABLE_WAF=1 BLOCK_EXECVE=1
@@ -135,12 +142,30 @@ cp /home/ctf/pwn /home/ctf/pwn.bak
 cp pwn_waf /home/ctf/
 
 # 4. 查看日志
-ls /tmp/waf/
 cat /tmp/waf/*.log
-
-# 5. 用 viewer.html 分析日志
-# 把 .log 文件拖入浏览器打开的 viewer.html
 ```
+
+### 方式二：Embed 模式（chroot / 只能写一个文件）
+
+适用场景：靶机目录只允许写入 `pwn` 一个文件，且运行环境是 chroot 的。
+
+```bash
+# 1. 先把题目原始二进制拉到本地
+scp user@target:/home/ctf/pwn ./original_pwn
+
+# 2. 编译 embed 模式 —— 将原始二进制嵌入 WAF
+make MODE=embed ELF_PATH=./original_pwn ENABLE_WAF=1
+
+# 3. 上传替换原始二进制（pwn_waf 就是新的 pwn）
+scp pwn_waf user@target:/home/ctf/pwn
+
+# 靶机上 xinetd/socat 执行 /home/ctf/pwn 时：
+#   → pwn_waf 通过 memfd_create 将嵌入的二进制写入内存
+#   → 通过 fexecve 从内存执行（不需要写磁盘，不需要 /proc）
+#   → ptrace 追踪所有 syscall 并记录日志
+```
+
+**原理**：编译时用 `hexdump` 将目标二进制转为 C 字节数组嵌入 `pwn_waf`，运行时通过 `memfd_create` + `fexecve` 直接从内存执行，无需写入任何文件。
 
 ## License
 

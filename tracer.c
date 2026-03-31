@@ -2,6 +2,21 @@
 #include <fcntl.h>
 #include <sys/mman.h>
 
+#ifdef WAF_MODE_embed
+#include "embedded_elf.h"
+extern char **environ;
+
+#ifndef SYS_memfd_create
+#define SYS_memfd_create 319
+#endif
+#ifndef SYS_execveat
+#define SYS_execveat 322
+#endif
+#ifndef AT_EMPTY_PATH
+#define AT_EMPTY_PATH 0x1000
+#endif
+#endif /* WAF_MODE_embed */
+
 /* ---- Traced process list management ---- */
 
 static traced_proc_t *proc_find(tracer_t *t, pid_t pid) {
@@ -408,11 +423,13 @@ void tracer_init(tracer_t *t) {
 }
 
 pid_t tracer_spawn(tracer_t *t, int argc, char *argv[]) {
-    /* Check ELF exists before forking */
+#ifndef WAF_MODE_embed
+    /* Check ELF exists before forking (not needed in embed mode) */
     if (access(ELF, X_OK) != 0) {
         fprintf(stderr, RED "[-] Cannot execute %s: %s\n" RESET, ELF, strerror(errno));
         exit(1);
     }
+#endif
 
     pid_t pid = fork();
     if (pid == 0) {
@@ -420,7 +437,86 @@ pid_t tracer_spawn(tracer_t *t, int argc, char *argv[]) {
         ptrace(PTRACE_TRACEME, 0, NULL, NULL);
         prctl(PR_SET_PDEATHSIG, SIGHUP);
 
-        /* chdir to ELF's directory so relative .so paths resolve */
+        /* Build argv: [ELF, argv[1], argv[2], ..., NULL] */
+        char **new_argv = calloc(argc + 1, sizeof(char *));
+        new_argv[0] = ELF;
+        for (int i = 1; i < argc; i++)
+            new_argv[i] = argv[i];
+        new_argv[argc] = NULL;
+
+#ifdef WAF_MODE_embed
+        /* === Embed mode: try every possible exec strategy === */
+
+        /* Helper: write embedded ELF to an fd */
+        #define EMBED_WRITE_TO_FD(fd) do { \
+            size_t _w = 0; \
+            while (_w < embedded_elf_len) { \
+                ssize_t _n = write((fd), embedded_elf + _w, embedded_elf_len - _w); \
+                if (_n <= 0) break; \
+                _w += (size_t)_n; \
+            } \
+            if (_w != embedded_elf_len) { close(fd); fd = -1; } \
+        } while(0)
+
+        /* Strategy 1: memfd_create + exec from memory (no disk needed) */
+        int memfd = (int)syscall(SYS_memfd_create, "pwn", 0);
+        if (memfd >= 0) {
+            EMBED_WRITE_TO_FD(memfd);
+            if (memfd >= 0) {
+                /* 1a: fexecve — glibc wraps execveat(AT_EMPTY_PATH) */
+                fexecve(memfd, new_argv, environ);
+
+                /* 1b: /proc/self/fd/N */
+                char fd_path[64];
+                snprintf(fd_path, sizeof(fd_path), "/proc/self/fd/%d", memfd);
+                execv(fd_path, new_argv);
+
+                /* 1c: raw execveat syscall */
+                syscall(SYS_execveat, memfd, "", new_argv, environ, AT_EMPTY_PATH);
+
+                /* 1d: /dev/fd/N (some systems have this without /proc) */
+                snprintf(fd_path, sizeof(fd_path), "/dev/fd/%d", memfd);
+                execv(fd_path, new_argv);
+
+                fprintf(stderr, "[-] memfd exec methods all failed: %s\n", strerror(errno));
+                close(memfd);
+            } else {
+                fprintf(stderr, "[-] memfd write failed\n");
+            }
+        } else {
+            fprintf(stderr, "[-] memfd_create: %s\n", strerror(errno));
+        }
+
+        /* Strategy 2: write to temp file (for chroot / old kernels) */
+        {
+            const char *paths[] = {
+                "./.waf_elf",
+                "/tmp/.waf_elf",
+                "/dev/shm/.waf_elf",
+                "/var/tmp/.waf_elf",
+                NULL,
+            };
+            for (int i = 0; paths[i]; i++) {
+                int fd = open(paths[i], O_CREAT | O_WRONLY | O_TRUNC, 0755);
+                if (fd < 0) {
+                    fprintf(stderr, "[-] open(%s): %s\n", paths[i], strerror(errno));
+                    continue;
+                }
+                EMBED_WRITE_TO_FD(fd);
+                if (fd >= 0) {
+                    close(fd);
+                    execv(paths[i], new_argv);
+                    fprintf(stderr, "[-] execv(%s): %s\n", paths[i], strerror(errno));
+                    unlink(paths[i]);
+                }
+            }
+        }
+
+        #undef EMBED_WRITE_TO_FD
+        fprintf(stderr, RED "[-] All embed exec strategies failed\n" RESET);
+        _exit(127);
+#else
+        /* Ptrace mode: chdir to ELF's directory so relative .so paths resolve */
         char elf_copy[4096];
         strncpy(elf_copy, ELF, sizeof(elf_copy) - 1);
         elf_copy[sizeof(elf_copy) - 1] = '\0';
@@ -430,16 +526,10 @@ pid_t tracer_spawn(tracer_t *t, int argc, char *argv[]) {
             (void)!chdir(elf_copy);
         }
 
-        /* Build argv for ELF: [ELF, argv[1], argv[2], ..., NULL] */
-        char **new_argv = calloc(argc + 1, sizeof(char *));
-        new_argv[0] = ELF;
-        for (int i = 1; i < argc; i++)
-            new_argv[i] = argv[i];
-        new_argv[argc] = NULL;
-
         execv(ELF, new_argv);
         fprintf(stderr, RED "[-] Failed to execute %s: %s\n" RESET, ELF, strerror(errno));
         _exit(127);
+#endif
     }
 
     if (pid < 0) {

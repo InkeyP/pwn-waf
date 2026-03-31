@@ -1,6 +1,6 @@
 #include "utils.h"
 
-#ifdef WAF_MODE_ptrace
+#if defined(WAF_MODE_ptrace) || defined(WAF_MODE_embed)
 #include "tracer.h"
 #endif
 
@@ -20,7 +20,7 @@ int main(int argc, char* argv[]) {
     log_init(LOG_PATH);
     waf_init();
 
-#ifdef WAF_MODE_ptrace
+#if defined(WAF_MODE_ptrace) || defined(WAF_MODE_embed)
     tracer_t tracer;
     tracer_init(&tracer);
 
@@ -29,7 +29,6 @@ int main(int argc, char* argv[]) {
         tracer_loop(&tracer);
     } while (AUTO_RESTART);
 
-
 #elif defined(WAF_MODE_proxy)
     (void)argc; (void)argv;
     proxy_t proxy;
@@ -37,7 +36,7 @@ int main(int argc, char* argv[]) {
     proxy_run(&proxy);
 
 #else
-#error "Define WAF_MODE_ptrace or WAF_MODE_proxy via Makefile"
+#error "Define WAF_MODE_ptrace, WAF_MODE_embed, or WAF_MODE_proxy via Makefile"
 #endif
 
     log_close();
